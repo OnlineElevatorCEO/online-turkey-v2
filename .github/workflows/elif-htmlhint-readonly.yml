@@ -1,0 +1,78 @@
+name: ELIF HTMLHint read-only quality sentinel
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/elif-htmlhint-readonly.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elif-htmlhint-readonly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  htmlhint-pr-snapshots:
+    name: HTMLHint - PR 2 and PR 7 fixed snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NPM_CONFIG_IGNORE_SCRIPTS: 'true'
+      NPM_CONFIG_AUDIT: 'false'
+      NPM_CONFIG_FUND: 'false'
+    steps:
+      - name: Checkout only the QA branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch exact immutable HTML snapshots (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa-targets reports
+          git fetch --no-tags --depth=1 origin a50a47332bc9a928b05ac41e85507d694d9534b3
+          git show a50a47332bc9a928b05ac41e85507d694d9534b3:ops_dashboard/index.html > qa-targets/pr2-dashboard.html
+          git fetch --no-tags --depth=1 origin 7dacb00a0b8e362d7eb2bd968d58372e99afcf82
+          git show 7dacb00a0b8e362d7eb2bd968d58372e99afcf82:local_todo/index.html > qa-targets/pr7-todo.html
+          test -s qa-targets/pr2-dashboard.html
+          test -s qa-targets/pr7-todo.html
+          printf 'PR #2: a50a47332bc9a928b05ac41e85507d694d9534b3:ops_dashboard/index.html\nPR #7: 7dacb00a0b8e362d7eb2bd968d58372e99afcf82:local_todo/index.html\n' > reports/inputs.txt
+      - name: Run HTMLHint 1.9.2 on only two explicit files (no fixes)
+        id: lint
+        shell: bash
+        run: |
+          set -uo pipefail
+          npx --yes htmlhint@1.9.2 --version > reports/htmlhint-version.txt 2>&1
+          installed=$?
+          if [ "$installed" -ne 0 ]; then
+            echo "HTMLHint could not be installed; sentinel cannot pass." > reports/result.txt
+            exit 1
+          fi
+          npx --yes htmlhint@1.9.2 --nocolor qa-targets/pr2-dashboard.html > reports/pr2-htmlhint.txt 2>&1
+          pr2=$?
+          npx --yes htmlhint@1.9.2 --nocolor qa-targets/pr7-todo.html > reports/pr7-htmlhint.txt 2>&1
+          pr7=$?
+          {
+            echo "HTMLHint PR #2 exit status: $pr2"
+            echo "HTMLHint PR #7 exit status: $pr7"
+            echo "Files were not modified. No autofix, merge or deployment."
+          } > reports/result.txt
+          cat reports/result.txt
+          cat reports/pr2-htmlhint.txt
+          cat reports/pr7-htmlhint.txt
+          test "$pr2" -eq 0 && test "$pr7" -eq 0
+      - name: Upload diagnostic logs even when lint fails
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elif-htmlhint-pr2-pr7-diagnostics
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 14
