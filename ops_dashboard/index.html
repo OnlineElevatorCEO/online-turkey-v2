@@ -36,7 +36,7 @@ input{background:#0c1525;color:#f0f5ff;border:1px solid #364863;border-radius:9p
 </head>
 <body>
 <header><div class="head">
- <div><div class="logo">◈ ELIF CONTROL CENTER</div><div class="muted">OnlineElevatorCEO • Salt okunur GitHub görünümü • v0.1</div></div>
+ <div><div class="logo">◈ ELIF CONTROL CENTER</div><div class="muted">OnlineElevatorCEO • Salt okunur GitHub görünümü • v0.2</div></div>
  <button id="refresh" type="button">↻ Verileri yenile</button>
 </div></header>
 <main>
@@ -68,79 +68,155 @@ const OWNER="OnlineElevatorCEO";
 const KNOWN=["ot-backend","online-turkey-complete","online-turkey-v2","ot-frontend","ot-backend-v3","ONLINETURKEY_FACTORY"];
 const $=id=>document.getElementById(id);
 const REFRESH_MS=15*60*1000;
-let repoData=[],prData=[],loaded=false,lastAttempt=0,refreshing=false;
-function cell(text){const e=document.createElement("div");e.textContent=text;return e}
-function link(url,title){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=title;return a}
+const CACHE_KEY="elif:v1:github:public:cache";
+const BLOCK_KEY="elif:v1:github:public:blocked-until";
+const LEASE_KEY="elif:v1:github:public:refresh-lease";
+const LEASE_MS=90*1000;
+const API_BASE="https://api.github.com/";
+let repoData=[],prData=[],loaded=false,refreshing=false,lastAttempt=0;
+let inMemoryCache=null, inMemoryBlocked=0;
+function safeRead(key){try{return localStorage.getItem(key)}catch{return null}}
+function safeWrite(key,value){try{localStorage.setItem(key,value)}catch{/* file/private mode: memory only */}}
+function safeDelete(key){try{localStorage.removeItem(key)}catch{}}
+function cacheGet(){try{return JSON.parse(safeRead(CACHE_KEY))||inMemoryCache}catch{return inMemoryCache}}
+function cacheSet(value){inMemoryCache=value;safeWrite(CACHE_KEY,JSON.stringify(value))}
+function blockedUntil(){return Math.max(Number(safeRead(BLOCK_KEY))||0,inMemoryBlocked)}
+function setBlocked(until){inMemoryBlocked=until;safeWrite(BLOCK_KEY,String(until))}
+function formatTime(ts){return new Date(ts).toLocaleString("tr-TR")}
+function elem(tag,text){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;return e}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
-async function getJson(path){
- const response=await fetch("https://api.github.com/"+path,{headers:{"Accept":"application/vnd.github+json"},cache:"no-store"});
- if(response.status===403||response.status===429)throw new Error("GitHub API kotası veya erişim sınırı: HTTP "+response.status);
- if(!response.ok)throw new Error("GitHub API: "+response.status+" "+response.statusText);
- return response.json();
+function link(url,title){const a=elem("a",title);a.href=url;a.target="_blank";a.rel="noopener noreferrer";return a}
+function showError(message){const e=$("error");e.style.display="block";e.textContent=message}
+function hideError(){$("error").style.display="none";$("error").textContent=""}
+function showStale(reason){
+ $("connection").textContent="ÖNBELLEK — GÜNCEL DEĞİL";
+ showError(reason+". Önceki veriler önbellekten gösteriliyor; güncel olduğu garanti değildir.");
+}
+function validCache(c){
+ return !!(c&&Number.isFinite(c.savedAt)&&Array.isArray(c.repos)&&Array.isArray(c.prs)&&c.repos.length===KNOWN.length);
+}
+function applyData(data,stale=false){
+ repoData=data.repos;prData=data.prs;loaded=true;
+ $("repos").textContent=String(repoData.length);
+ $("prs").textContent=String(prData.length);
+ $("drafts").textContent=String(prData.filter(p=>p.draft).length);
+ $("timestamp").textContent="Veri zamanı: "+formatTime(data.savedAt)+(stale?" (eski)":"");
+ $("connection").textContent=stale?"ÖNBELLEK — GÜNCEL DEĞİL":"GitHub API: Bağlandı";
+ displayRepos();displayPRs();
 }
 function displayRepos(){
  const root=$("repo-list");clear(root);
- const filter=$("filter").value.toLocaleLowerCase("tr-TR");
- const matches=repoData.filter(r=>r.name.toLocaleLowerCase("tr-TR").includes(filter));
- if(!matches.length){root.append(cell(loaded?"Eşleşen depo yok.":"Depo verisi henüz doğrulanmadı."));return}
- matches.forEach(r=>{
-  const row=document.createElement("div");row.className="detail repo";
-  const content=document.createElement("div");content.append(link(r.html_url,r.name));
-  const desc=document.createElement("div");desc.className="meta";
-  desc.textContent=(r.private?"Özel":"Herkese açık")+" · "+(r.language||"Dil belirtilmedi")+" · "+(r.open_issues_count||0)+" açık issue/PR";
-  content.append(desc);row.append(content);
-  const n=prData.filter(p=>p.base.repo.name===r.name).length;
-  const tag=document.createElement("span");tag.className="pill";tag.textContent=n+" açık PR";row.append(tag);root.append(row);
- });
+ const q=$("filter").value.toLocaleLowerCase("tr-TR");
+ const matches=repoData.filter(r=>r.name.toLocaleLowerCase("tr-TR").includes(q));
+ if(!matches.length){root.append(elem("div",loaded?"Eşleşen depo yok.":"Henüz doğrulanmış depo verisi yok."));return}
+ for(const r of matches){
+  const row=elem("div");row.className="detail repo";
+  const content=elem("div");content.append(link(r.html_url,r.name));
+  const desc=elem("div",(r.private?"Özel":"Herkese açık")+" · "+(r.language||"Dil belirtilmedi")+" · "+(r.open_issues_count||0)+" açık issue/PR");
+  desc.className="meta";content.append(desc);row.append(content);
+  const tag=elem("span",prData.filter(p=>p.repo===r.name).length+" açık PR");tag.className="pill";row.append(tag);root.append(row);
+ }
 }
 function displayPRs(){
  const root=$("pr-list");clear(root);
- if(!prData.length){root.append(cell("Altı depoda açık PR bildirilmedi."));return}
- prData.sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
- prData.forEach(pr=>{
-  const row=document.createElement("div");row.className="detail";
-  row.append(link(pr.html_url,pr.base.repo.name+" #"+pr.number+" — "+pr.title));
-  const status=document.createElement("div");status.className="meta";
-  status.textContent=(pr.draft?"Taslak • ":"İncelemede • ")+(pr.updated_at?new Date(pr.updated_at).toLocaleString("tr-TR"):"Tarih yok");
-  row.append(status);root.append(row);
- });
+ if(!prData.length){root.append(elem("div",loaded?"Doğrulanan listede açık PR yok.":"PR verisi bekleniyor."));return}
+ const sorted=[...prData].sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
+ for(const pr of sorted){
+  const row=elem("div");row.className="detail";
+  row.append(link(pr.html_url,pr.repo+" #"+pr.number+" — "+pr.title));
+  const status=elem("div",(pr.draft?"Taslak • ":"İncelemede • ")+(pr.updated_at?formatTime(Date.parse(pr.updated_at)):"Tarih bilinmiyor"));
+  status.className="meta";row.append(status);root.append(row);
+ }
+}
+function parseReset(response){
+ const raw=response.headers.get("X-RateLimit-Reset");
+ const secs=raw?Number(raw):NaN;
+ const retryAfter=Number(response.headers.get("Retry-After"));
+ if(Number.isFinite(secs)&&secs*1000>Date.now())return secs*1000+5000;
+ if(Number.isFinite(retryAfter)&&retryAfter>0)return Date.now()+retryAfter*1000+5000;
+ return Date.now()+60*60*1000;
+}
+async function getJson(path){
+ const response=await fetch(API_BASE+path,{headers:{"Accept":"application/vnd.github+json"},cache:"no-store"});
+ const remaining=response.headers.get("X-RateLimit-Remaining");
+ if(response.status===401||response.status===403||response.status===429||remaining==="0"){
+  const until=parseReset(response);setBlocked(until);
+  const err=new Error("GitHub API erişim/kota kısıtı (HTTP "+response.status+"). Yeniden deneme: "+formatTime(until));
+  err.blocked=true;throw err;
+ }
+ if(!response.ok)throw new Error("GitHub API hatası: HTTP "+response.status);
+ return response.json();
+}
+function acquireLease(now){
+ const current=Number(safeRead(LEASE_KEY))||0;
+ if(current>now)return false;
+ safeWrite(LEASE_KEY,String(now+LEASE_MS));
+ return true;
 }
 async function refresh(){
  if(refreshing)return;
- const now=Date.now();
- if(now-lastAttempt<REFRESH_MS){
-  $("message").textContent="GitHub API kotası için yenilemeler arasında 15 dakika beklenir. Son bilgiler ekranda kalır.";
+ const now=Date.now(),cached=cacheGet();
+ const until=blockedUntil();
+ if(until>now){
+  if(validCache(cached))applyData(cached,true);
+  showError("GitHub API yeniden deneme zamanı: "+formatTime(until)+". Bu süreden önce istek yapılmaz.");
+  $("connection").textContent="API KISITLI — BEKLEMEDE";return;
+ }
+ if(validCache(cached)&&now-cached.savedAt<REFRESH_MS){
+  applyData(cached,false);hideError();
+  $("message").textContent="Ortak 15 dakikalık önbellek kullanılıyor. Yeni API isteği gönderilmedi.";
   return;
  }
- lastAttempt=now;refreshing=true;
- const button=$("refresh");button.disabled=true;
- $("connection").textContent="Veriler kontrol ediliyor…";$("error").style.display="none";
- $("message").textContent="GitHub'ın halka açık API'sinden depolar ve PR'lar okunuyor.";
+ if(now-lastAttempt<REFRESH_MS){
+  if(validCache(cached)){applyData(cached,true);showStale("Son isteğin üzerinden henüz 15 dakika geçmedi")}
+  return;
+ }
+ if(!acquireLease(now)){
+  if(validCache(cached)){applyData(cached,true);showStale("Başka sekme veri yeniliyor")}
+  else $("message").textContent="Başka bir sekme veri yeniliyor; tekrar isteği yapılmadı.";
+  return;
+ }
+ refreshing=true;lastAttempt=now;
+ $("refresh").disabled=true;$("connection").textContent="GitHub API sorgulanıyor…";hideError();
  try{
   const all=await getJson("users/"+OWNER+"/repos?per_page=100&type=owner");
-  if(!Array.isArray(all))throw new Error("Depo listesi beklenen biçimde değil");
-  const knownSet=new Set(KNOWN.map(x=>x.toLowerCase()));
-  const raw=all.filter(r=>knownSet.has(r.name.toLowerCase()));
-  if(raw.length!==KNOWN.length)throw new Error("Beklenen altı public depo bulunamadı. Rakamlar güncellenmedi.");
-  const prs=await Promise.all(raw.map(r=>getJson("repos/"+OWNER+"/"+r.name+"/pulls?state=open&per_page=100")));
-  repoData=raw;prData=prs.flat();loaded=true;
-  $("repos").textContent=String(repoData.length);
-  $("prs").textContent=String(prData.length);
-  $("drafts").textContent=String(prData.filter(p=>p.draft).length);
-  $("timestamp").textContent="Son yenileme: "+new Date().toLocaleString("tr-TR");
-  $("connection").textContent="GitHub API: Bağlandı";
-  $("message").textContent="Bu pencere açıkken en fazla 15 dakikada bir yenilenir (7 API isteği / tur). Dış sistemlerde değişiklik yapılmaz.";
-  displayRepos();displayPRs();
+  if(!Array.isArray(all))throw new Error("Depo API yanıtı beklenen biçimde değil");
+  const set=new Set(KNOWN.map(x=>x.toLowerCase()));
+  const repos=all.filter(r=>set.has(r.name.toLowerCase()))
+    .map(r=>({name:r.name,html_url:r.html_url,private:r.private,language:r.language,open_issues_count:r.open_issues_count}));
+  if(repos.length!==KNOWN.length)throw new Error("Altı public deponun tümü bulunamadı; önceki veri korunuyor");
+  const prs=[];
+  // Sequential requests stop immediately on quota failures; no retry loop.
+  for(const r of repos){
+   const list=await getJson("repos/"+OWNER+"/"+r.name+"/pulls?state=open&per_page=100");
+   if(!Array.isArray(list))throw new Error(r.name+" için PR yanıtı hatalı");
+   if(list.length===100)throw new Error(r.name+" PR listesi sayfalanmalı; eksik sayım gösterilmiyor");
+   for(const p of list)prs.push({repo:r.name,number:p.number,title:p.title,html_url:p.html_url,draft:p.draft,updated_at:p.updated_at});
+  }
+  const data={savedAt:Date.now(),repos,prs};
+  cacheSet(data);applyData(data);hideError();
+  $("message").textContent="Doğrulandı: bir depo listesi ve altı PR listesi (7 istek). En erken 15 dakika sonra yenilenir.";
  }catch(err){
-  $("connection").textContent="GitHub API: Veri alınamadı";
-  $("error").textContent="Veri yenilenemedi: "+err.message+". Tarayıcının bağlantısını ve GitHub API erişimini kontrol edin. Önceki rakamlar güncel olmayabilir.";
-  $("error").style.display="block";
-  $("message").textContent="Hata nedeniyle yeni sayım doğrulanamadı.";
+  if(validCache(cached)){applyData(cached,true);showStale(err.message)}
+  else{$("connection").textContent="API: VERİ ALINAMADI";showError(err.message)}
+  $("message").textContent="Başarısız sorgu: otomatik hızlı yeniden deneme yapılmaz.";
+ }finally{
+  refreshing=false;$("refresh").disabled=false;
+  safeDelete(LEASE_KEY);
  }
- refreshing=false;button.disabled=false;
 }
 $("filter").addEventListener("input",displayRepos);
 $("refresh").addEventListener("click",refresh);
+window.addEventListener("storage",event=>{
+ if(event.key===CACHE_KEY){
+  const c=cacheGet();
+  if(validCache(c)&&c.savedAt>Date.now()-REFRESH_MS){applyData(c);hideError()}
+ }
+ if(event.key===BLOCK_KEY&&blockedUntil()>Date.now()){
+  const c=cacheGet();if(validCache(c))applyData(c,true);
+  $("connection").textContent="API KISITLI — BEKLEMEDE";
+ }
+});
 refresh();
 setInterval(()=>{if(document.visibilityState==="visible")refresh()},REFRESH_MS);
 </script>
