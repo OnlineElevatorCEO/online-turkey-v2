@@ -1,0 +1,51 @@
+name: ELIF V1 read-only inventory
+on:
+  pull_request:
+    paths:
+      - 'ELIF_AGENT_FACTORY_V1/**'
+      - '.github/workflows/elif-v1-readonly.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elif-v1-readonly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  offline-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test synthetic inventory (no network needed)
+        run: python -m unittest discover -s ELIF_AGENT_FACTORY_V1/tests -v
+
+  public-report:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: offline-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Inventory six public repositories (read-only)
+        run: python ELIF_AGENT_FACTORY_V1/01_GITHUB_READONLY/inventory.py --live --output reports/inventory.json
+      - name: Upload report as artifact (no repository writes)
+        uses: actions/upload-artifact@v4
+        with:
+          name: elif-public-github-inventory
+          path: reports/inventory.json
+          retention-days: 7
