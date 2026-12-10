@@ -1,0 +1,104 @@
+{
+  "schema": "elif.taskboard.v1",
+  "updated_date": "2026-12-10",
+  "source_of_truth": "GitHub issues, PRs and artifacts",
+  "snapshot_only": true,
+  "coordinator": {
+    "role": "human-approved orchestrator",
+    "execution_status": "not_connected",
+    "source": "ChatGPT/GitHub; desktop agent control not available in this session"
+  },
+  "governance": {
+    "default_permissions": [
+      "read:public_repo_metadata"
+    ],
+    "forbidden": [
+      "read:secrets",
+      "run:unreviewed_backend",
+      "auto_merge",
+      "auto_deploy",
+      "submit:legal_filings",
+      "modify:sealed_modules"
+    ],
+    "changes_require": "draft PR + independent tests + human approval"
+  },
+  "tasks": [
+    {
+      "task_id": "ELIF-003",
+      "issue_url": "https://github.com/OnlineElevatorCEO/online-turkey-v2/issues/3",
+      "worker": "GITHUB_INVENTORY",
+      "suggested_tools": [
+        "GitHub Actions",
+        "VS Code",
+        "Copilot"
+      ],
+      "status": "work_package_created",
+      "actual_agent_assigned": false,
+      "output": "ELIF_AGENT_FACTORY_V1/01_GITHUB_READONLY/inventory.py",
+      "evidence": "GitHub branch proposal",
+      "approval": "pending"
+    },
+    {
+      "task_id": "ELIF-004",
+      "issue_url": "https://github.com/OnlineElevatorCEO/online-turkey-v2/issues/4",
+      "worker": "DASHBOARD_QA",
+      "suggested_tools": [
+        "Cursor",
+        "VS Code",
+        "Antigravity"
+      ],
+      "status": "work_package_created",
+      "actual_agent_assigned": false,
+      "output": "https://github.com/OnlineElevatorCEO/online-turkey-v2/pull/2",
+      "evidence": "Dashboard draft PR, end-to-end browser test pending",
+      "approval": "pending"
+    },
+    {
+      "task_id": "ELIF-005",
+      "issue_url": "https://github.com/OnlineElevatorCEO/online-turkey-v2/issues/5",
+      "worker": "AGENT_ARCHITECT",
+      "suggested_tools": [
+        "Antigravity",
+        "VS Code",
+        "Cursor"
+      ],
+      "status": "work_package_created",
+      "actual_agent_assigned": false,
+      "output": "ELIF_AGENT_FACTORY_V1/00_COORDINATION/WORKER_CONTRACT.md",
+      "evidence": "Design and handoff proposal",
+      "approval": "pending"
+    }
+  ],
+  "existing_prs": [
+    {
+      "repo": "online-turkey-v2",
+      "number": 1,
+      "type": "legal_evidence_prototype",
+      "last_checked_status": "open_draft"
+    },
+    {
+      "repo": "online-turkey-v2",
+      "number": 2,
+      "type": "read_only_dashboard",
+      "last_checked_status": "open_draft"
+    },
+    {
+      "repo": "ot-backend-v3",
+      "number": 3,
+      "type": "security_remediation",
+      "last_checked_status": "open_draft"
+    }
+  ],
+  "agent_runtime": {
+    "antigravity": "not_connected",
+    "cursor": "not_connected",
+    "vscode": "not_connected",
+    "github_copilot": "assignment_not_confirmed"
+  },
+  "infrastructure": {
+    "github_actions": "workflow_proposed_on_feature_branch",
+    "scheduled_runs": "not_verified",
+    "dashboard_deployment": "not_deployed",
+    "production_servers": "not_inspected"
+  }
+}
