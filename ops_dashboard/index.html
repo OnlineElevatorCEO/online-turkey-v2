@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>ELIF Control Center — GitHub Envanteri</title>
+<style>
+:root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#e8eef9;background:#0a1020}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}button,input,a{font:inherit}
+a{color:#9bc3ff}a:hover{color:#fff}
+header{border-bottom:1px solid #26344e;background:#101a2d}main,.head{max-width:1160px;margin:auto;padding:22px 22px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}
+.logo{font-weight:800;letter-spacing:.04em;font-size:19px}.muted{color:#9dabbe;font-size:13px}
+button{background:#3875e7;border:1px solid #6299ff;color:white;padding:11px 16px;border-radius:10px;cursor:pointer;font-weight:650}
+button:hover{background:#285dc2}button:disabled{opacity:.5;cursor:wait}
+h1{font-size:clamp(24px,4vw,34px);margin:2px 0 8px}h2{font-size:19px;margin:0 0 14px}
+p{line-height:1.6} .tag{display:inline-block;background:#223451;color:#d9e7ff;border-radius:20px;padding:6px 10px;font-size:12px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0}
+.card,.panel{border:1px solid #2a3853;border-radius:14px;background:#141f33;padding:18px}
+.card .num{font-size:32px;font-weight:800;margin-top:4px}.card .label{font-size:13px;color:#adbad0}
+.panels{display:grid;grid-template-columns:1.45fr 1fr;gap:15px}
+.detail{padding:12px 0;border-bottom:1px solid #29364a}.detail:last-child{border:none}
+.detail strong{display:block;font-size:15px;margin-bottom:5px}
+small,.meta{font-size:12px;color:#b2c0d4}
+.error{background:#422427;color:#ffdada;border:1px solid #97545b;border-radius:10px;padding:12px;margin-top:14px;display:none}
+.notice{background:#28220f;border-left:4px solid #eab34f;padding:12px 15px;border-radius:7px;margin:16px 0}
+.ok{color:#83dfb4}.warn{color:#f9c46b}
+input{background:#0c1525;color:#f0f5ff;border:1px solid #364863;border-radius:9px;padding:10px;width:100%;margin-bottom:10px}
+.pill{font-size:11px;background:#263852;border-radius:20px;padding:3px 8px;white-space:nowrap}
+.repo{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.status{margin-top:10px}footer{border-top:1px solid #26344e;margin-top:28px;padding:20px;color:#96a5ba;font-size:12px}
+@media(max-width:850px){.grid{grid-template-columns:repeat(2,1fr)}.panels{grid-template-columns:1fr}}
+@media(max-width:480px){.grid{grid-template-columns:1fr 1fr}.card{padding:12px}.card .num{font-size:25px}main,.head{padding:17px}}
+</style>
+</head>
+<body>
+<header><div class="head">
+ <div><div class="logo">◈ ELIF CONTROL CENTER</div><div class="muted">OnlineElevatorCEO • Salt okunur GitHub görünümü • v0.1</div></div>
+ <button id="refresh" type="button">↻ Verileri yenile</button>
+</div></header>
+<main>
+ <h1>Tek ekran çalışma durumu</h1>
+ <p class="muted">GitHub'ın halka açık verileriyle güncellenir. Bu ekran kod çalıştırmaz, ajan başlatmaz, dosya değiştirmez ve giriş bilgisi istemez.</p>
+ <span class="tag" id="timestamp">Henüz yenilenmedi</span>
+ <span class="tag" id="connection">GitHub sorgusu bekleniyor</span>
+ <div class="error" role="alert" id="error"></div>
+ <section class="grid" aria-label="Özet">
+   <div class="card"><div class="label">Erişilen depo</div><div class="num" id="repos">—</div><small>GitHub API sonucu</small></div>
+   <div class="card"><div class="label">Açık Pull Request</div><div class="num" id="prs">—</div><small>Altı depoda</small></div>
+   <div class="card"><div class="label">Taslak Pull Request</div><div class="num" id="drafts">—</div><small>Birleştirilmemiş değişiklikler</small></div>
+   <div class="card"><div class="label">Aktif alt ajan</div><div class="num">—</div><small>Çalışma zamanı bağlantısı yok; sayı bilinmiyor</small></div>
+ </section>
+ <div class="notice"><strong>Güvenlik kapısı açık:</strong> ot-backend-v3 içindeki şüpheli kod için oluşturulan PR #3, ana dala birleştirilmeden ve sunucu geçmişi doğrulanmadan depoyu çalıştırmayın. PR düzeltmesi olası sistem bulaşmasını tek başına gidermez.</div>
+ <div class="panels">
+  <section class="panel"><h2>Depolar ve görev durumu</h2><label for="filter" class="muted">Depo ara</label><input id="filter" placeholder="ör. backend, factory, frontend"><div id="repo-list" aria-live="polite">GitHub'dan veri bekleniyor…</div></section>
+  <section class="panel"><h2>Açık geliştirme işleri</h2><div id="pr-list">GitHub'dan veri bekleniyor…</div>
+   <div class="detail"><strong>Agent Factory</strong><span class="pill">Henüz kurulmadı</span><p class="muted">Koordinatör, alt ajanlar ve görev kuyruğu bu panelde çalışıyormuş gibi gösterilmez. Bunlar için ayrıca yetkili çalışma zamanı, log ve test bağlantısı gerekir.</p></div>
+   <div class="detail"><strong>Kontrol sınırları</strong><p class="muted">Ana dal birleştirmesi, dağıtım, gizli anahtar erişimi ve resmî hukuk başvuruları insan onayı gerektirir.</p></div>
+  </section>
+ </div>
+ <div class="status muted" id="message" aria-live="polite">Panel açıkken her 2 dakikada bir yeniden sorgular. Kapalıyken arka planda çalışmaz.</div>
+</main>
+<footer>Veri kaynağı: api.github.com · Yalnızca herkese açık depo ve PR metadatası · Hata olursa tahmini sıfır gösterilmez. Şifre, token veya vaka dosyası istemez.</footer>
+<script>
+"use strict";
+const OWNER="OnlineElevatorCEO";
+const KNOWN=["ot-backend","online-turkey-complete","online-turkey-v2","ot-frontend","ot-backend-v3","ONLINETURKEY_FACTORY"];
+const $=id=>document.getElementById(id);
+let repoData=[],prData=[],loaded=false;
+function cell(text){const e=document.createElement("div");e.textContent=text;return e}
+function link(url,title){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=title;return a}
+function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
+async function getJson(path){
+ const response=await fetch("https://api.github.com/"+path,{headers:{"Accept":"application/vnd.github+json"},cache:"no-store"});
+ if(!response.ok)throw new Error("GitHub API: "+response.status+" "+response.statusText);
+ return response.json();
+}
+function displayRepos(){
+ const root=$("repo-list");clear(root);
+ const filter=$("filter").value.toLocaleLowerCase("tr-TR");
+ const matches=repoData.filter(r=>r.name.toLocaleLowerCase("tr-TR").includes(filter));
+ if(!matches.length){root.append(cell(loaded?"Eşleşen depo yok.":"Depo verisi henüz doğrulanmadı."));return}
+ matches.forEach(r=>{
+  const row=document.createElement("div");row.className="detail repo";
+  const content=document.createElement("div");content.append(link(r.html_url,r.name));
+  const desc=document.createElement("div");desc.className="meta";
+  desc.textContent=(r.private?"Özel":"Herkese açık")+" · "+(r.language||"Dil belirtilmedi")+" · "+(r.open_issues_count||0)+" açık issue/PR";
+  content.append(desc);row.append(content);
+  const n=prData.filter(p=>p.base.repo.name===r.name).length;
+  const tag=document.createElement("span");tag.className="pill";tag.textContent=n+" açık PR";row.append(tag);root.append(row);
+ });
+}
+function displayPRs(){
+ const root=$("pr-list");clear(root);
+ if(!prData.length){root.append(cell("Altı depoda açık PR bildirilmedi."));return}
+ prData.sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at));
+ prData.forEach(pr=>{
+  const row=document.createElement("div");row.className="detail";
+  row.append(link(pr.html_url,pr.base.repo.name+" #"+pr.number+" — "+pr.title));
+  const status=document.createElement("div");status.className="meta";
+  status.textContent=(pr.draft?"Taslak • ":"İncelemede • ")+(pr.updated_at?new Date(pr.updated_at).toLocaleString("tr-TR"):"Tarih yok");
+  row.append(status);root.append(row);
+ });
+}
+async function refresh(){
+ const button=$("refresh");button.disabled=true;
+ $("connection").textContent="Veriler kontrol ediliyor…";$("error").style.display="none";
+ $("message").textContent="GitHub'ın halka açık API'sinden depolar ve PR'lar okunuyor.";
+ try{
+  const raw=await Promise.all(KNOWN.map(name=>getJson("repos/"+OWNER+"/"+name)));
+  const prs=await Promise.all(KNOWN.map(name=>getJson("repos/"+OWNER+"/"+name+"/pulls?state=open&per_page=100")));
+  repoData=raw;prData=prs.flat();loaded=true;
+  $("repos").textContent=String(repoData.length);
+  $("prs").textContent=String(prData.length);
+  $("drafts").textContent=String(prData.filter(p=>p.draft).length);
+  $("timestamp").textContent="Son yenileme: "+new Date().toLocaleString("tr-TR");
+  $("connection").textContent="GitHub API: Bağlandı";
+  $("message").textContent="Bu pencere açıkken veriler 2 dakikada bir yenilenir. Dış sistemlerde hiçbir değişiklik yapılmaz.";
+  displayRepos();displayPRs();
+ }catch(err){
+  $("connection").textContent="GitHub API: Veri alınamadı";
+  $("error").textContent="Veri yenilenemedi: "+err.message+". Tarayıcının bağlantısını ve GitHub API erişimini kontrol edin. Önceki rakamlar güncel olmayabilir.";
+  $("error").style.display="block";
+  $("message").textContent="Hata nedeniyle yeni sayım doğrulanamadı.";
+ }
+ button.disabled=false;
+}
+$("filter").addEventListener("input",displayRepos);
+$("refresh").addEventListener("click",refresh);
+refresh();
+setInterval(()=>{if(document.visibilityState==="visible")refresh()},120000);
+</script>
+</body></html>
