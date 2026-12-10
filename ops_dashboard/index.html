@@ -59,7 +59,7 @@ input{background:#0c1525;color:#f0f5ff;border:1px solid #364863;border-radius:9p
    <div class="detail"><strong>Kontrol sınırları</strong><p class="muted">Ana dal birleştirmesi, dağıtım, gizli anahtar erişimi ve resmî hukuk başvuruları insan onayı gerektirir.</p></div>
   </section>
  </div>
- <div class="status muted" id="message" aria-live="polite">Panel açıkken her 2 dakikada bir yeniden sorgular. Kapalıyken arka planda çalışmaz.</div>
+ <div class="status muted" id="message" aria-live="polite">Panel açıkken en fazla 15 dakikada bir yeniler. GitHub API kotası korunur; kapalıyken çalışmaz.</div>
 </main>
 <footer>Veri kaynağı: api.github.com · Yalnızca herkese açık depo ve PR metadatası · Hata olursa tahmini sıfır gösterilmez. Şifre, token veya vaka dosyası istemez.</footer>
 <script>
@@ -67,12 +67,14 @@ input{background:#0c1525;color:#f0f5ff;border:1px solid #364863;border-radius:9p
 const OWNER="OnlineElevatorCEO";
 const KNOWN=["ot-backend","online-turkey-complete","online-turkey-v2","ot-frontend","ot-backend-v3","ONLINETURKEY_FACTORY"];
 const $=id=>document.getElementById(id);
-let repoData=[],prData=[],loaded=false;
+const REFRESH_MS=15*60*1000;
+let repoData=[],prData=[],loaded=false,lastAttempt=0,refreshing=false;
 function cell(text){const e=document.createElement("div");e.textContent=text;return e}
 function link(url,title){const a=document.createElement("a");a.href=url;a.target="_blank";a.rel="noopener noreferrer";a.textContent=title;return a}
 function clear(n){while(n.firstChild)n.removeChild(n.firstChild)}
 async function getJson(path){
  const response=await fetch("https://api.github.com/"+path,{headers:{"Accept":"application/vnd.github+json"},cache:"no-store"});
+ if(response.status===403||response.status===429)throw new Error("GitHub API kotası veya erişim sınırı: HTTP "+response.status);
  if(!response.ok)throw new Error("GitHub API: "+response.status+" "+response.statusText);
  return response.json();
 }
@@ -104,19 +106,30 @@ function displayPRs(){
  });
 }
 async function refresh(){
+ if(refreshing)return;
+ const now=Date.now();
+ if(now-lastAttempt<REFRESH_MS){
+  $("message").textContent="GitHub API kotası için yenilemeler arasında 15 dakika beklenir. Son bilgiler ekranda kalır.";
+  return;
+ }
+ lastAttempt=now;refreshing=true;
  const button=$("refresh");button.disabled=true;
  $("connection").textContent="Veriler kontrol ediliyor…";$("error").style.display="none";
  $("message").textContent="GitHub'ın halka açık API'sinden depolar ve PR'lar okunuyor.";
  try{
-  const raw=await Promise.all(KNOWN.map(name=>getJson("repos/"+OWNER+"/"+name)));
-  const prs=await Promise.all(KNOWN.map(name=>getJson("repos/"+OWNER+"/"+name+"/pulls?state=open&per_page=100")));
+  const all=await getJson("users/"+OWNER+"/repos?per_page=100&type=owner");
+  if(!Array.isArray(all))throw new Error("Depo listesi beklenen biçimde değil");
+  const knownSet=new Set(KNOWN.map(x=>x.toLowerCase()));
+  const raw=all.filter(r=>knownSet.has(r.name.toLowerCase()));
+  if(raw.length!==KNOWN.length)throw new Error("Beklenen altı public depo bulunamadı. Rakamlar güncellenmedi.");
+  const prs=await Promise.all(raw.map(r=>getJson("repos/"+OWNER+"/"+r.name+"/pulls?state=open&per_page=100")));
   repoData=raw;prData=prs.flat();loaded=true;
   $("repos").textContent=String(repoData.length);
   $("prs").textContent=String(prData.length);
   $("drafts").textContent=String(prData.filter(p=>p.draft).length);
   $("timestamp").textContent="Son yenileme: "+new Date().toLocaleString("tr-TR");
   $("connection").textContent="GitHub API: Bağlandı";
-  $("message").textContent="Bu pencere açıkken veriler 2 dakikada bir yenilenir. Dış sistemlerde hiçbir değişiklik yapılmaz.";
+  $("message").textContent="Bu pencere açıkken en fazla 15 dakikada bir yenilenir (7 API isteği / tur). Dış sistemlerde değişiklik yapılmaz.";
   displayRepos();displayPRs();
  }catch(err){
   $("connection").textContent="GitHub API: Veri alınamadı";
@@ -124,11 +137,11 @@ async function refresh(){
   $("error").style.display="block";
   $("message").textContent="Hata nedeniyle yeni sayım doğrulanamadı.";
  }
- button.disabled=false;
+ refreshing=false;button.disabled=false;
 }
 $("filter").addEventListener("input",displayRepos);
 $("refresh").addEventListener("click",refresh);
 refresh();
-setInterval(()=>{if(document.visibilityState==="visible")refresh()},120000);
+setInterval(()=>{if(document.visibilityState==="visible")refresh()},REFRESH_MS);
 </script>
 </body></html>
