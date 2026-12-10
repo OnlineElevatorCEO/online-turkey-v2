@@ -1,0 +1,78 @@
+name: ELIF scoped HTMLHint quality report
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/elif-htmlhint-pr-quality.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: elif-htmlhint-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  htmlhint-report:
+    name: Lint only PR-2 and PR-7 HTML snapshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout workflow source only
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned HTMLHint without install scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/elif-htmlhint" --no-save --ignore-scripts --no-audit --no-fund htmlhint@1.9.2
+      - name: Fetch only immutable PR HTML snapshots (no execution)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p htmlhint-input reports
+          curl --fail --show-error --silent --location --retry 2 \
+            'https://raw.githubusercontent.com/OnlineElevatorCEO/online-turkey-v2/a50a47332bc9a928b05ac41e85507d694d9534b3/ops_dashboard/index.html' \
+            --output htmlhint-input/pr2-control-center.html
+          curl --fail --show-error --silent --location --retry 2 \
+            'https://raw.githubusercontent.com/OnlineElevatorCEO/online-turkey-v2/7dacb00a0b8e362d7eb2bd968d58372e99afcf82/local_todo/index.html' \
+            --output htmlhint-input/pr7-local-todo.html
+          test -s htmlhint-input/pr2-control-center.html
+          test -s htmlhint-input/pr7-local-todo.html
+      - name: HTMLHint report (no fixes; preserve warnings and failure)
+        shell: bash
+        run: |
+          set -uo pipefail
+          {
+            echo "HTMLHint version: 1.9.2"
+            echo "PR #2 commit: a50a47332bc9a928b05ac41e85507d694d9534b3"
+            echo "PR #7 commit: 7dacb00a0b8e362d7eb2bd968d58372e99afcf82"
+            echo "Scope: only the two fetched .html files"
+            echo ""
+          } > reports/htmlhint-report.txt
+          "$RUNNER_TEMP/elif-htmlhint/node_modules/.bin/htmlhint" \
+            htmlhint-input/pr2-control-center.html \
+            htmlhint-input/pr7-local-todo.html 2>&1 | tee -a reports/htmlhint-report.txt
+          status=${PIPESTATUS[0]}
+          {
+            echo "## Scoped HTMLHint report"
+            echo "- Sources: PR #2 and PR #7, pinned to immutable commits."
+            echo "- Only two HTML files were read. No source files were modified."
+            echo "- HTMLHint exit code: ${status}"
+            echo "- Full output: uploaded workflow artifact \`elif-htmlhint-report\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Upload report even on lint failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: elif-htmlhint-report
+          path: reports/htmlhint-report.txt
+          if-no-files-found: warn
+          retention-days: 7
